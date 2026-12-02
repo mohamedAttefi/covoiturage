@@ -28,18 +28,6 @@ public class PassagerServiceImpl implements PassagerService {
     }
 
     @Override
-    public PassagerResponse create(PassagerRequest request) {
-
-        if (repository.existsByEmail(request.email())) {
-            throw new DuplicateResourceException("Email already exists");
-        }
-
-        Passager passager = mapper.toEntity(request);
-
-        return mapper.toResponse(repository.save(passager));
-    }
-
-    @Override
     @Transactional(readOnly = true)
     public List<PassagerResponse> findAll() {
         return repository.findAll()

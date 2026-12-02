@@ -27,6 +27,10 @@ public class Conducteur {
     @Column(nullable = false, unique = true)
     private String numeroPermis;
 
+    @OneToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "utilisateur_id", unique = true)
+    private Utilisateur utilisateur;
+
     @OneToMany(mappedBy = "conducteur")
     private List<Vehicule> vehicules = new ArrayList<>();
 
@@ -79,6 +83,9 @@ public class Conducteur {
     public String getNumeroPermis() {
         return numeroPermis;
     }
+
+    public Utilisateur getUtilisateur() { return utilisateur; }
+    public void setUtilisateur(Utilisateur utilisateur) { this.utilisateur = utilisateur; }
 
     public void setNumeroPermis(String numeroPermis) {
         this.numeroPermis = numeroPermis;

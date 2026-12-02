@@ -48,7 +48,7 @@ public interface TrajetRepository extends JpaRepository<Trajet, Long> {
     );
 
     @Query("""
-            SELECT DISTINCT t
+            SELECT t
             FROM Trajet t
             JOIN t.pointsArret depart
             JOIN t.pointsArret arrivee

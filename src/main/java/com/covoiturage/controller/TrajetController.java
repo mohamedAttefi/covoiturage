@@ -3,6 +3,7 @@ package com.covoiturage.controller;
 import com.covoiturage.dto.TrajetRequest;
 import com.covoiturage.dto.TrajetResponse;
 import com.covoiturage.service.TrajetService;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -19,6 +20,7 @@ import java.math.BigDecimal;
 
 @RestController
 @RequestMapping("/api/trajets")
+@SecurityRequirement(name = "basicAuth")
 public class TrajetController {
 
     private final TrajetService service;

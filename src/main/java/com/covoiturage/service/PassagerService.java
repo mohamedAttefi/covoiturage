@@ -6,8 +6,6 @@ import java.util.List;
 
 public interface PassagerService {
 
-    PassagerResponse create(PassagerRequest request);
-
     List<PassagerResponse> findAll();
 
     PassagerResponse findById(Long id);

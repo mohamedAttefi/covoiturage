@@ -2,7 +2,10 @@ package com.covoiturage.service;
 
 import com.covoiturage.dto.VehiculeRequest;
 import com.covoiturage.dto.VehiculeResponse;
+import com.covoiturage.entity.Conducteur;
+
 import java.util.List;
+import java.util.Map;
 
 public interface VehiculeService {
 
@@ -17,4 +20,5 @@ public interface VehiculeService {
     VehiculeResponse update(Long id, VehiculeRequest request);
 
     void delete(Long id);
+
 }

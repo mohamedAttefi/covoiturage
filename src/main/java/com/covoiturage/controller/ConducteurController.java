@@ -3,6 +3,7 @@ package com.covoiturage.controller;
 import com.covoiturage.dto.ConducteurRequest;
 import com.covoiturage.dto.ConducteurResponse;
 import com.covoiturage.service.ConducteurService;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -11,18 +12,13 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/conducteurs")
+@SecurityRequirement(name = "basicAuth")
 public class ConducteurController {
 
     private final ConducteurService service;
 
     public ConducteurController(ConducteurService service) {
         this.service = service;
-    }
-
-    @PostMapping
-    @ResponseStatus(HttpStatus.CREATED)
-    public ConducteurResponse create(@Valid @RequestBody ConducteurRequest request) {
-        return service.create(request);
     }
 
     @GetMapping

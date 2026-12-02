@@ -17,5 +17,9 @@ public interface TrajetMapper {
 
     @Mapping(target = "conducteurId", source = "conducteur.id")
     @Mapping(target = "vehiculeId", source = "vehicule.id")
+    @Mapping(target = "conducteur", ignore = true)
+    @Mapping(target = "vehicule", ignore = true)
+    @Mapping(target = "placesRestantes", ignore = true)
+    @Mapping(target = "prixSegment", ignore = true)
     TrajetResponse toResponse(Trajet trajet);
 }

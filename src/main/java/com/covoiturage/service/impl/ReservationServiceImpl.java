@@ -10,9 +10,12 @@ import com.covoiturage.repository.*;
 import com.covoiturage.service.ReservationService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Comparator;
 import java.math.RoundingMode;
 import com.covoiturage.exception.InvalidRequestException;
 
@@ -20,6 +23,7 @@ import com.covoiturage.exception.InvalidRequestException;
 @Service
 @Transactional
 public class ReservationServiceImpl implements ReservationService {
+    private static final Logger log = LoggerFactory.getLogger(ReservationServiceImpl.class);
 
     private final ReservationRepository reservationRepository;
     private final PassagerRepository passagerRepository;
@@ -50,23 +54,23 @@ public class ReservationServiceImpl implements ReservationService {
             throw new BusinessRuleException("Journey is not available");
         }
 
-        if (reservationRepository.existsByPassager_IdAndTrajet_IdAndStatut(
-                passager.getId(), trajet.getId(), StatutReservation.CONFIRMEE)) {
-            throw new BusinessRuleException("Passenger already has a reservation");
-        }
-
         PointArret montee = trajet.getPointsArret().stream()
                 .filter(p -> p.getId().equals(request.pointMonteeId()))
                 .findFirst()
-                .orElseThrow(() -> new ResourceNotFoundException("Boarding stop not found"));
+                .orElseThrow(() -> new InvalidRequestException("Boarding stop does not belong to this journey"));
 
         PointArret descente = trajet.getPointsArret().stream()
                 .filter(p -> p.getId().equals(request.pointDescenteId()))
                 .findFirst()
-                .orElseThrow(() -> new ResourceNotFoundException("Arrival stop not found"));
+                .orElseThrow(() -> new InvalidRequestException("Arrival stop does not belong to this journey"));
 
         if (montee.getOrdre() >= descente.getOrdre()) {
             throw new InvalidRequestException("The boarding stop must be before the arrival stop");
+        }
+
+        if (reservationRepository.existsByPassager_IdAndTrajet_IdAndStatut(
+                passager.getId(), trajet.getId(), StatutReservation.CONFIRMEE)) {
+            throw new BusinessRuleException("Passenger already has a reservation");
         }
 
         long reservedSeats = reservationRepository.sumReservedSeats(
@@ -91,6 +95,8 @@ public class ReservationServiceImpl implements ReservationService {
         reservation.setStatut(StatutReservation.CONFIRMEE);
 
         Reservation saved = reservationRepository.save(reservation);
+        log.info("Reservation {} created for passenger {} on journey {}", saved.getId(),
+                passager.getId(), trajet.getId());
 
         if (reservedSeats + request.nombrePlaces() == trajet.getPlacesProposees()) {
             trajet.setStatut(StatutTrajet.COMPLET);
@@ -119,7 +125,11 @@ public class ReservationServiceImpl implements ReservationService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<ReservationResponse> findByPassagerId(Long passagerId) {
+    public List<ReservationResponse> findByPassagerId(Long passagerId, Long requestingPassagerId) {
+
+        if (requestingPassagerId == null || !requestingPassagerId.equals(passagerId)) {
+            throw new ForbiddenActionException("A passenger can only view their own reservations");
+        }
 
         if (!passagerRepository.existsById(passagerId)) {
             throw new ResourceNotFoundException("Passenger not found");
@@ -127,6 +137,9 @@ public class ReservationServiceImpl implements ReservationService {
 
         return reservationRepository.findByPassager_Id(passagerId)
                 .stream()
+                .sorted(Comparator.comparing(
+                        Reservation::getDateReservation,
+                        Comparator.nullsLast(Comparator.reverseOrder())))
                 .map(mapper::toResponse)
                 .toList();
     }
@@ -152,6 +165,7 @@ public class ReservationServiceImpl implements ReservationService {
         }
 
         reservation.setStatut(StatutReservation.ANNULEE);
+        log.info("Reservation {} cancelled by passenger {}", id, reservation.getPassager().getId());
 
         if (reservation.getTrajet().getStatut() == StatutTrajet.COMPLET) {
             reservation.getTrajet().setStatut(StatutTrajet.PUBLIE);

@@ -8,7 +8,5 @@ import org.mapstruct.Mapper;
 @Mapper(componentModel = "spring")
 public interface ConducteurMapper {
 
-    Conducteur toEntity(ConducteurRequest request);
-
     ConducteurResponse toResponse(Conducteur conducteur);
 }

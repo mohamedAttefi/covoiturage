@@ -12,7 +12,7 @@ public interface ReservationService {
 
     ReservationResponse findById(Long id);
 
-    List<ReservationResponse> findByPassagerId(Long passagerId);
+    List<ReservationResponse> findByPassagerId(Long passagerId, Long requestingPassagerId);
 
     void cancel(Long id, Long passagerId);
 }

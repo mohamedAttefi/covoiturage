@@ -11,6 +11,22 @@ import org.springframework.data.jpa.repository.EntityGraph;
 
 public interface ReservationRepository extends JpaRepository<Reservation, Long> {
 
+    interface ReservedSeatTotal {
+        Long getTrajetId();
+        Long getReservedSeats();
+    }
+
+    @Query("""
+        SELECT r.trajet.id AS trajetId, SUM(r.nombrePlaces) AS reservedSeats
+        FROM Reservation r
+        WHERE r.trajet.id IN :trajetIds AND r.statut = :statut
+        GROUP BY r.trajet.id
+    """)
+    List<ReservedSeatTotal> sumReservedSeatsByTrajetIds(
+            @Param("trajetIds") List<Long> trajetIds,
+            @Param("statut") StatutReservation statut
+    );
+
     @Query("""
         SELECT COALESCE(SUM(r.nombrePlaces), 0)
         FROM Reservation r

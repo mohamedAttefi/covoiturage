@@ -24,6 +24,10 @@ public class Passager {
 
     private String telephone;
 
+    @OneToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "utilisateur_id", unique = true)
+    private Utilisateur utilisateur;
+
     @OneToMany(mappedBy = "passager")
     private List<Reservation> reservations = new ArrayList<>();
 
@@ -65,6 +69,9 @@ public class Passager {
     public String getTelephone() {
         return telephone;
     }
+
+    public Utilisateur getUtilisateur() { return utilisateur; }
+    public void setUtilisateur(Utilisateur utilisateur) { this.utilisateur = utilisateur; }
 
     public void setTelephone(String telephone) {
         this.telephone = telephone;

@@ -18,6 +18,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -25,10 +27,14 @@ import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @Transactional
 public class TrajetServiceImpl implements TrajetService {
+    private static final Logger log = LoggerFactory.getLogger(TrajetServiceImpl.class);
 
     private final TrajetRepository trajetRepository;
     private final ConducteurRepository conducteurRepository;
@@ -76,7 +82,9 @@ public class TrajetServiceImpl implements TrajetService {
             point.setTrajet(trajet);
         }
 
-        return mapper.toResponse(trajetRepository.save(trajet));
+        Trajet saved = trajetRepository.save(trajet);
+        log.info("Journey {} published by driver {}", saved.getId(), conducteur.getId());
+        return mapper.toResponse(saved);
     }
 
     private void validateStops(List<PointArretRequest> stops) {
@@ -129,9 +137,10 @@ public class TrajetServiceImpl implements TrajetService {
     @Override
     @Transactional(readOnly = true)
     public List<TrajetResponse> findAll() {
-        return trajetRepository.findAll()
-                .stream()
-                .map(mapper::toResponse)
+        List<Trajet> journeys = trajetRepository.findAll();
+        Map<Long, Long> reserved = reservedSeats(journeys);
+        return journeys.stream()
+                .map(journey -> toResponse(journey, reserved.getOrDefault(journey.getId(), 0L), null, null))
                 .toList();
     }
 
@@ -141,7 +150,8 @@ public class TrajetServiceImpl implements TrajetService {
         Trajet trajet = trajetRepository.findDetailedById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Journey not found"));
 
-        return mapper.toResponse(trajet);
+        long reserved = reservationRepository.sumReservedSeats(trajet.getId(), StatutReservation.CONFIRMEE);
+        return toResponse(trajet, reserved, null, null);
     }
 
     @Override
@@ -166,7 +176,7 @@ public class TrajetServiceImpl implements TrajetService {
             throw new InvalidRequestException("Maximum price cannot be negative");
         }
 
-        return trajetRepository.searchTrajetsDisponibles(
+        Page<Trajet> results = trajetRepository.searchTrajetsDisponibles(
                 depart,
                 arrivee,
                 date.atStartOfDay(),
@@ -176,7 +186,51 @@ public class TrajetServiceImpl implements TrajetService {
                 nombrePlaces,
                 prixMax,
                 pageable
-        ).map(mapper::toResponse);
+        );
+        Map<Long, Long> reserved = reservedSeats(results.getContent());
+        return results.map(journey -> toResponse(
+                journey,
+                reserved.getOrDefault(journey.getId(), 0L),
+                depart,
+                arrivee));
+    }
+
+    private Map<Long, Long> reservedSeats(List<Trajet> journeys) {
+        if (journeys.isEmpty()) {
+            return Map.of();
+        }
+        return reservationRepository.sumReservedSeatsByTrajetIds(
+                        journeys.stream().map(Trajet::getId).toList(),
+                        StatutReservation.CONFIRMEE)
+                .stream()
+                .collect(Collectors.toMap(
+                        ReservationRepository.ReservedSeatTotal::getTrajetId,
+                        total -> total.getReservedSeats() == null ? 0L : total.getReservedSeats()));
+    }
+
+    private TrajetResponse toResponse(Trajet journey, long reservedSeats, String depart, String arrivee) {
+        TrajetResponse base = mapper.toResponse(journey);
+        BigDecimal segmentPrice = null;
+        if (depart != null && arrivee != null) {
+            PointArret from = journey.getPointsArret().stream()
+                    .filter(stop -> stop.getVille().equalsIgnoreCase(depart))
+                    .findFirst().orElseThrow();
+            PointArret to = journey.getPointsArret().stream()
+                    .filter(stop -> stop.getVille().equalsIgnoreCase(arrivee))
+                    .findFirst().orElseThrow();
+            segmentPrice = to.getPrixDepuisDepart().subtract(from.getPrixDepuisDepart())
+                    .setScale(2, java.math.RoundingMode.HALF_UP);
+        }
+        Conducteur driver = journey.getConducteur();
+        Vehicule vehicle = journey.getVehicule();
+        return new TrajetResponse(
+                base.id(), base.conducteurId(), base.vehiculeId(), base.placesProposees(), base.statut(),
+                base.pointsArret(),
+                new com.covoiturage.dto.ConducteurResponse(driver.getId(), driver.getNom(), driver.getPrenom(),
+                        driver.getEmail(), driver.getTelephone(), driver.getNumeroPermis()),
+                new com.covoiturage.dto.VehiculeResponse(vehicle.getId(), vehicle.getMarque(), vehicle.getModele(),
+                        vehicle.getImmatriculation(), vehicle.getCouleur(), vehicle.getCapacite(), driver.getId()),
+                journey.getPlacesProposees() - Math.toIntExact(reservedSeats), segmentPrice);
     }
 
     @Override
@@ -221,6 +275,7 @@ public class TrajetServiceImpl implements TrajetService {
         for (Reservation reservation : reservations) {
             reservation.setStatut(StatutReservation.ANNULEE);
         }
+        log.info("Journey {} cancelled with {} confirmed reservations", id, reservations.size());
     }
 
     @Override
@@ -245,5 +300,6 @@ public class TrajetServiceImpl implements TrajetService {
         }
 
         trajet.setStatut(StatutTrajet.TERMINE);
+        log.info("Journey {} finished by driver {}", id, conducteurId);
     }
 }

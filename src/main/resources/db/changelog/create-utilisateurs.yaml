@@ -1,0 +1,51 @@
+databaseChangeLog:
+  - changeSet:
+      id: 2
+      author: covoiturage
+      changes:
+        - createTable:
+            tableName: utilisateurs
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: email
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+                    unique: true
+              - column:
+                  name: mot_de_passe
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: role
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+        - addColumn:
+            tableName: conducteurs
+            columns:
+              - column:
+                  name: utilisateur_id
+                  type: BIGINT
+                  constraints:
+                    unique: true
+                    foreignKeyName: fk_conducteurs_utilisateur
+                    references: utilisateurs(id)
+        - addColumn:
+            tableName: passagers
+            columns:
+              - column:
+                  name: utilisateur_id
+                  type: BIGINT
+                  constraints:
+                    unique: true
+                    foreignKeyName: fk_passagers_utilisateur
+                    references: utilisateurs(id)

@@ -12,6 +12,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @Service
 @Transactional
@@ -25,22 +27,6 @@ public class ConducteurServiceImpl implements ConducteurService {
             ConducteurMapper mapper) {
         this.repository = repository;
         this.mapper = mapper;
-    }
-
-    @Override
-    public ConducteurResponse create(ConducteurRequest request) {
-
-        if (repository.existsByEmail(request.email())) {
-            throw new DuplicateResourceException("Email already exists");
-        }
-
-        if (repository.existsByNumeroPermis(request.numeroPermis())) {
-            throw new DuplicateResourceException("Licence number already exists");
-        }
-
-        Conducteur conducteur = mapper.toEntity(request);
-
-        return mapper.toResponse(repository.save(conducteur));
     }
 
     @Override
@@ -106,4 +92,6 @@ public class ConducteurServiceImpl implements ConducteurService {
 
         repository.deleteById(id);
     }
+
+
 }
