@@ -2,6 +2,7 @@ databaseChangeLog:
   - changeSet:
       id: 2
       author: covoiturage
+      validCheckSum: 9:0df7fd515dbf0c6473decc37b01c47d1
       changes:
         - createTable:
             tableName: utilisateurs
@@ -39,6 +40,48 @@ databaseChangeLog:
                     unique: true
                     foreignKeyName: fk_conducteurs_utilisateur
                     references: utilisateurs(id)
+        - addColumn:
+            tableName: passagers
+            columns:
+              - column:
+                  name: utilisateur_id
+                  type: BIGINT
+                  constraints:
+                    unique: true
+                    foreignKeyName: fk_passagers_utilisateur
+                    references: utilisateurs(id)
+
+  - changeSet:
+      id: 3
+      author: covoiturage
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - columnExists:
+                tableName: conducteurs
+                columnName: utilisateur_id
+      changes:
+        - addColumn:
+            tableName: conducteurs
+            columns:
+              - column:
+                  name: utilisateur_id
+                  type: BIGINT
+                  constraints:
+                    unique: true
+                    foreignKeyName: fk_conducteurs_utilisateur
+                    references: utilisateurs(id)
+
+  - changeSet:
+      id: 4
+      author: covoiturage
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - columnExists:
+                tableName: passagers
+                columnName: utilisateur_id
+      changes:
         - addColumn:
             tableName: passagers
             columns:
