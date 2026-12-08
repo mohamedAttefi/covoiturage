@@ -6,6 +6,7 @@ import com.covoiturage.service.VehiculeService;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -22,6 +23,7 @@ public class VehiculeController {
     }
 
     @PostMapping
+    @PreAuthorize("hasRole('CONDUCTEUR')")
     @ResponseStatus(HttpStatus.CREATED)
     public VehiculeResponse create(@Valid @RequestBody VehiculeRequest request) {
         return service.create(request);
@@ -43,11 +45,13 @@ public class VehiculeController {
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("hasRole('CONDUCTEUR')")
     public VehiculeResponse update(@PathVariable Long id, @Valid @RequestBody VehiculeRequest request) {
         return service.update(id, request);
     }
 
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('CONDUCTEUR')")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@PathVariable Long id) {
         service.delete(id);
