@@ -8,4 +8,5 @@ import java.util.List;
 public interface VehiculeRepository extends JpaRepository<Vehicule, Long> {
     boolean existsByImmatriculation(String immatriculation);
     List<Vehicule> findByConducteur_Id(Long conducteurId);
+    boolean existsByIdAndConducteur_Id(Long vehiculeId, Long conducteurId);
 }
