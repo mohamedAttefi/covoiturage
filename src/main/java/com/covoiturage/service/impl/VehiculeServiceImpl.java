@@ -12,6 +12,7 @@ import com.covoiturage.repository.ConducteurRepository;
 import com.covoiturage.repository.TrajetRepository;
 import com.covoiturage.repository.VehiculeRepository;
 import com.covoiturage.service.VehiculeService;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,14 +39,24 @@ public class VehiculeServiceImpl implements VehiculeService {
         this.mapper = mapper;
     }
 
+    private Conducteur getAuthenticatedConducteur() {
+        String email = SecurityContextHolder.getContext()
+                .getAuthentication()
+                .getName();
+
+        return conducteurRepository.findByUtilisateur_Email(email)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException("Driver profile not found"));
+    }
+
     @Override
     public VehiculeResponse create(VehiculeRequest request) {
+
         if (vehiculeRepository.existsByImmatriculation(request.immatriculation())) {
             throw new DuplicateResourceException("Immatriculation already exists");
         }
 
-        Conducteur conducteur = conducteurRepository.findById(request.conducteurId())
-                .orElseThrow(() -> new ResourceNotFoundException("Driver not found"));
+        Conducteur conducteur = getAuthenticatedConducteur();
 
         Vehicule vehicule = mapper.toEntity(request);
         vehicule.setConducteur(conducteur);
@@ -86,31 +97,46 @@ public class VehiculeServiceImpl implements VehiculeService {
 
     @Override
     public VehiculeResponse update(Long id, VehiculeRequest request) {
+
+        Conducteur conducteur = getAuthenticatedConducteur();
+
         Vehicule vehicule = vehiculeRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Vehicle not found"));
+                .orElseThrow(() ->
+                        new ResourceNotFoundException("Vehicle not found"));
+
+        if (!vehicule.getConducteur().getId().equals(conducteur.getId())) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "You cannot modify another driver's vehicle"
+            );
+        }
 
         if (!vehicule.getImmatriculation().equals(request.immatriculation())
                 && vehiculeRepository.existsByImmatriculation(request.immatriculation())) {
             throw new DuplicateResourceException("Immatriculation already exists");
         }
-
-        Conducteur conducteur = conducteurRepository.findById(request.conducteurId())
-                .orElseThrow(() -> new ResourceNotFoundException("Driver not found"));
-
         vehicule.setMarque(request.marque());
         vehicule.setModele(request.modele());
         vehicule.setImmatriculation(request.immatriculation());
         vehicule.setCouleur(request.couleur());
         vehicule.setCapacite(request.capacite());
-        vehicule.setConducteur(conducteur);
+
 
         return mapper.toResponse(vehiculeRepository.save(vehicule));
     }
 
     @Override
     public void delete(Long id) {
-        if (!vehiculeRepository.existsById(id)) {
-            throw new ResourceNotFoundException("Vehicle not found");
+
+        Conducteur conducteur = getAuthenticatedConducteur();
+
+        Vehicule vehicule = vehiculeRepository.findById(id)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException("Vehicle not found"));
+
+        if (!vehicule.getConducteur().getId().equals(conducteur.getId())) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "You cannot delete another driver's vehicle"
+            );
         }
 
         if (trajetRepository.existsByVehicule_Id(id)) {
@@ -119,6 +145,6 @@ public class VehiculeServiceImpl implements VehiculeService {
             );
         }
 
-        vehiculeRepository.deleteById(id);
+        vehiculeRepository.delete(vehicule);
     }
 }
