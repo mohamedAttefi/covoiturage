@@ -28,7 +28,11 @@ public class Utilisateur {
     @Column(nullable = false)
     private Role role;
 
-    @OneToOne(mappedBy = "utilisateur", fetch = FetchType.LAZY)
+    @Column(nullable = false)
+    @Builder.Default
+    private boolean actif = true;
+  @OneToOne(mappedBy = "utilisateur", fetch = FetchType.LAZY)
+
     private Conducteur conducteur;
 
     @OneToOne(mappedBy = "utilisateur", fetch = FetchType.LAZY)

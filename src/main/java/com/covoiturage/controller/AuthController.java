@@ -1,9 +1,6 @@
-
 package com.covoiturage.controller;
 
-import com.covoiturage.dto.AuthResponse;
-import com.covoiturage.dto.RegisterConducteurRequest;
-import com.covoiturage.dto.RegisterPassagerRequest;
+import com.covoiturage.dto.*;
 import com.covoiturage.service.AuthService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -19,20 +16,28 @@ public class AuthController {
     private final AuthService authService;
 
     @PostMapping("/register/conducteur")
-    public ResponseEntity<AuthResponse> registerConducteur(
-            @Valid @RequestBody RegisterConducteurRequest request) {
-
-        AuthResponse response = authService.registerConducteur(request);
-
-        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    public ResponseEntity<AuthResponse> registerConducteur(@Valid @RequestBody RegisterConducteurRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(authService.registerConducteur(request));
     }
 
     @PostMapping("/register/passager")
-    public ResponseEntity<AuthResponse> registerPassager(
-            @Valid @RequestBody RegisterPassagerRequest request) {
+    public ResponseEntity<AuthResponse> registerPassager(@Valid @RequestBody RegisterPassagerRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(authService.registerPassager(request));
+    }
 
-        AuthResponse response = authService.registerPassager(request);
+    @PostMapping("/login")
+    public ResponseEntity<AuthTokenResponse> login(@Valid @RequestBody LoginRequest request) {
+        return ResponseEntity.ok(authService.login(request));
+    }
 
-        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    @PostMapping("/refresh")
+    public ResponseEntity<AuthTokenResponse> refresh(@Valid @RequestBody RefreshTokenRequest request) {
+        return ResponseEntity.ok(authService.refresh(request));
+    }
+
+    @PostMapping("/logout")
+    public ResponseEntity<Void> logout(@Valid @RequestBody RefreshTokenRequest request) {
+        authService.logout(request);
+        return ResponseEntity.noContent().build();
     }
 }
