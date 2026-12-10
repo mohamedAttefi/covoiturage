@@ -4,9 +4,11 @@ import com.covoiturage.dto.PassagerRequest;
 import com.covoiturage.dto.PassagerResponse;
 import com.covoiturage.entity.Passager;
 import com.covoiturage.exception.DuplicateResourceException;
+import com.covoiturage.exception.ForbiddenActionException;
 import com.covoiturage.exception.ResourceNotFoundException;
 import com.covoiturage.mapper.PassagerMapper;
 import com.covoiturage.repository.PassagerRepository;
+import com.covoiturage.security.SecurityUtils;
 import com.covoiturage.service.PassagerService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -60,10 +62,13 @@ public class PassagerServiceImpl implements PassagerService {
 
     @Override
     public PassagerResponse update(Long id, PassagerRequest request) {
-
         Passager passager = repository.findById(id)
-                .orElseThrow(() ->
-                        new ResourceNotFoundException("Passager introuvable"));
+                .orElseThrow(() -> new ResourceNotFoundException("Passager introuvable"));
+
+        Long currentUserId = SecurityUtils.currentUser().id();
+        if (passager.getUtilisateur() == null || !passager.getUtilisateur().getId().equals(currentUserId)) {
+            throw new ForbiddenActionException("Vous ne pouvez modifier que votre propre profil");
+        }
 
         if (!passager.getEmail().equals(request.email())
                 && repository.existsByEmail(request.email())) {
@@ -80,10 +85,12 @@ public class PassagerServiceImpl implements PassagerService {
 
     @Override
     public void delete(Long id) {
-        if (!repository.existsById(id)) {
-            throw new ResourceNotFoundException("Passager introuvable");
+        Passager passager = repository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Passager introuvable"));
+        Long currentUserId = SecurityUtils.currentUser().id();
+        if (passager.getUtilisateur() == null || !passager.getUtilisateur().getId().equals(currentUserId)) {
+            throw new ForbiddenActionException("Vous ne pouvez supprimer que votre propre profil");
         }
-
-        repository.deleteById(id);
+        repository.delete(passager);
     }
 }

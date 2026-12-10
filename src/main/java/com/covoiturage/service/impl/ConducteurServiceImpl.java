@@ -4,16 +4,16 @@ import com.covoiturage.dto.ConducteurRequest;
 import com.covoiturage.dto.ConducteurResponse;
 import com.covoiturage.entity.Conducteur;
 import com.covoiturage.exception.DuplicateResourceException;
+import com.covoiturage.exception.ForbiddenActionException;
 import com.covoiturage.exception.ResourceNotFoundException;
 import com.covoiturage.mapper.ConducteurMapper;
 import com.covoiturage.repository.ConducteurRepository;
+import com.covoiturage.security.SecurityUtils;
 import com.covoiturage.service.ConducteurService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
-import java.util.Map;
-import java.util.stream.Collectors;
 
 @Service
 @Transactional
@@ -61,9 +61,13 @@ public class ConducteurServiceImpl implements ConducteurService {
 
     @Override
     public ConducteurResponse update(Long id, ConducteurRequest request) {
-
         Conducteur conducteur = repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Conducteur introuvable"));
+
+        Long currentUserId = SecurityUtils.currentUser().id();
+        if (conducteur.getUtilisateur() == null || !conducteur.getUtilisateur().getId().equals(currentUserId)) {
+            throw new ForbiddenActionException("Vous ne pouvez modifier que votre propre profil");
+        }
 
         if (!conducteur.getEmail().equals(request.email())
                 && repository.existsByEmail(request.email())) {
@@ -86,11 +90,13 @@ public class ConducteurServiceImpl implements ConducteurService {
 
     @Override
     public void delete(Long id) {
-        if (!repository.existsById(id)) {
-            throw new RuntimeException("Conducteur introuvable");
+        Conducteur conducteur = repository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Conducteur introuvable"));
+        Long currentUserId = SecurityUtils.currentUser().id();
+        if (conducteur.getUtilisateur() == null || !conducteur.getUtilisateur().getId().equals(currentUserId)) {
+            throw new ForbiddenActionException("Vous ne pouvez supprimer que votre propre profil");
         }
-
-        repository.deleteById(id);
+        repository.delete(conducteur);
     }
 
 

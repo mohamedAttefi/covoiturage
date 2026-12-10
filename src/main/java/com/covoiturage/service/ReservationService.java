@@ -5,14 +5,9 @@ import com.covoiturage.dto.ReservationResponse;
 import java.util.List;
 
 public interface ReservationService {
-
     ReservationResponse create(ReservationRequest request);
-
     List<ReservationResponse> findAll();
-
     ReservationResponse findById(Long id);
-
-    List<ReservationResponse> findByPassagerId(Long passagerId, Long requestingPassagerId);
-
-    void cancel(Long id, Long passagerId);
+    List<ReservationResponse> findByPassagerId(Long passagerId);
+    void cancel(Long id);
 }

@@ -7,18 +7,17 @@ import com.covoiturage.enums.*;
 import com.covoiturage.exception.*;
 import com.covoiturage.mapper.ReservationMapper;
 import com.covoiturage.repository.*;
+import com.covoiturage.security.SecurityUtils;
 import com.covoiturage.service.ReservationService;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
-import java.util.List;
-import java.util.Comparator;
 import java.math.RoundingMode;
-import com.covoiturage.exception.InvalidRequestException;
-
+import java.time.LocalDateTime;
+import java.util.Comparator;
+import java.util.List;
 
 @Service
 @Transactional
@@ -41,11 +40,15 @@ public class ReservationServiceImpl implements ReservationService {
         this.mapper = mapper;
     }
 
+    private Passager currentPassager() {
+        Long utilisateurId = SecurityUtils.currentUser().id();
+        return passagerRepository.findByUtilisateur_Id(utilisateurId)
+                .orElseThrow(() -> new ForbiddenActionException("Profil passager introuvable pour cet utilisateur"));
+    }
+
     @Override
     public ReservationResponse create(ReservationRequest request) {
-
-        Passager passager = passagerRepository.findById(request.passagerId())
-                .orElseThrow(() -> new ResourceNotFoundException("Passenger not found"));
+        Passager passager = currentPassager();
 
         Trajet trajet = trajetRepository.findByIdForUpdate(request.trajetId())
                 .orElseThrow(() -> new ResourceNotFoundException("Journey not found"));
@@ -73,9 +76,7 @@ public class ReservationServiceImpl implements ReservationService {
             throw new BusinessRuleException("Passenger already has a reservation");
         }
 
-        long reservedSeats = reservationRepository.sumReservedSeats(
-                trajet.getId(), StatutReservation.CONFIRMEE);
-
+        long reservedSeats = reservationRepository.sumReservedSeats(trajet.getId(), StatutReservation.CONFIRMEE);
         if (reservedSeats + request.nombrePlaces() > trajet.getPlacesProposees()) {
             throw new BusinessRuleException("Not enough available seats");
         }
@@ -95,8 +96,7 @@ public class ReservationServiceImpl implements ReservationService {
         reservation.setStatut(StatutReservation.CONFIRMEE);
 
         Reservation saved = reservationRepository.save(reservation);
-        log.info("Reservation {} created for passenger {} on journey {}", saved.getId(),
-                passager.getId(), trajet.getId());
+        log.info("Reservation {} created for passenger {} on journey {}", saved.getId(), passager.getId(), trajet.getId());
 
         if (reservedSeats + request.nombrePlaces() == trajet.getPlacesProposees()) {
             trajet.setStatut(StatutTrajet.COMPLET);
@@ -108,8 +108,11 @@ public class ReservationServiceImpl implements ReservationService {
     @Override
     @Transactional(readOnly = true)
     public List<ReservationResponse> findAll() {
-        return reservationRepository.findAll()
+        // Not exposed by controller; keep safe by scoping to current passager.
+        Passager passager = currentPassager();
+        return reservationRepository.findByPassager_Id(passager.getId())
                 .stream()
+                .sorted(Comparator.comparing(Reservation::getDateReservation, Comparator.nullsLast(Comparator.reverseOrder())))
                 .map(mapper::toResponse)
                 .toList();
     }
@@ -117,63 +120,53 @@ public class ReservationServiceImpl implements ReservationService {
     @Override
     @Transactional(readOnly = true)
     public ReservationResponse findById(Long id) {
+        Passager passager = currentPassager();
         Reservation reservation = reservationRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Reservation not found"));
-
+        if (!reservation.getPassager().getId().equals(passager.getId())) {
+            throw new ForbiddenActionException("Vous ne pouvez accéder qu'à vos propres réservations");
+        }
         return mapper.toResponse(reservation);
     }
 
     @Override
     @Transactional(readOnly = true)
-    public List<ReservationResponse> findByPassagerId(Long passagerId, Long requestingPassagerId) {
-
-        if (requestingPassagerId == null || !requestingPassagerId.equals(passagerId)) {
-            throw new ForbiddenActionException("A passenger can only view their own reservations");
+    public List<ReservationResponse> findByPassagerId(Long passagerId) {
+        Passager passager = currentPassager();
+        if (!passager.getId().equals(passagerId)) {
+            throw new ForbiddenActionException("Vous ne pouvez accéder qu'à vos propres réservations");
         }
-
-        if (!passagerRepository.existsById(passagerId)) {
-            throw new ResourceNotFoundException("Passenger not found");
-        }
-
         return reservationRepository.findByPassager_Id(passagerId)
                 .stream()
-                .sorted(Comparator.comparing(
-                        Reservation::getDateReservation,
-                        Comparator.nullsLast(Comparator.reverseOrder())))
+                .sorted(Comparator.comparing(Reservation::getDateReservation, Comparator.nullsLast(Comparator.reverseOrder())))
                 .map(mapper::toResponse)
                 .toList();
     }
 
     @Override
-    public void cancel(Long id, Long passagerId) {
+    public void cancel(Long id) {
+        Passager passager = currentPassager();
         Reservation reservation = reservationRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Reservation not found"));
 
-        if (passagerId != null && !reservation.getPassager().getId().equals(passagerId)) {
-            throw new com.covoiturage.exception.ForbiddenActionException("Only the reservation owner can cancel it");
+        if (!reservation.getPassager().getId().equals(passager.getId())) {
+            throw new ForbiddenActionException("Vous ne pouvez accéder qu'à vos propres réservations");
         }
 
         if (reservation.getStatut() != StatutReservation.CONFIRMEE) {
             throw new BusinessRuleException("Only a confirmed reservation can be cancelled");
         }
 
-        LocalDateTime departure = reservation.getTrajet()
-                .getPointsArret().get(0).getHeurePassage();
-
+        LocalDateTime departure = reservation.getTrajet().getPointsArret().get(0).getHeurePassage();
         if (LocalDateTime.now().isAfter(departure.minusHours(24))) {
             throw new BusinessRuleException("Cancellation is only allowed 24 hours before departure");
         }
 
         reservation.setStatut(StatutReservation.ANNULEE);
-        log.info("Reservation {} cancelled by passenger {}", id, reservation.getPassager().getId());
+        log.info("Reservation {} cancelled by passenger {}", id, passager.getId());
 
         if (reservation.getTrajet().getStatut() == StatutTrajet.COMPLET) {
             reservation.getTrajet().setStatut(StatutTrajet.PUBLIE);
         }
-    }
-
-    // Retained for existing service-level callers; the REST API always supplies the owner id.
-    public void cancel(Long id) {
-        cancel(id, null);
     }
 }

@@ -6,13 +6,15 @@ import com.covoiturage.service.VehiculeService;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
 @RestController
 @RequestMapping("/api/vehicules")
-@SecurityRequirement(name = "basicAuth")
+@SecurityRequirement(name = "bearerAuth")
+@PreAuthorize("hasRole('CONDUCTEUR')")
 public class VehiculeController {
 
     private final VehiculeService service;

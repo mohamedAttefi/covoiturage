@@ -1,26 +1,26 @@
 package com.covoiturage.controller;
 
+import com.covoiturage.dto.ReservationResponse;
 import com.covoiturage.dto.TrajetRequest;
 import com.covoiturage.dto.TrajetResponse;
 import com.covoiturage.service.TrajetService;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.bind.annotation.*;
-
-import java.util.List;
-
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.*;
 
-import java.time.LocalDate;
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/trajets")
-@SecurityRequirement(name = "basicAuth")
+@SecurityRequirement(name = "bearerAuth")
 public class TrajetController {
 
     private final TrajetService service;
@@ -31,6 +31,7 @@ public class TrajetController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasRole('CONDUCTEUR')")
     public TrajetResponse create(@Valid @RequestBody TrajetRequest request) {
         return service.create(request);
     }
@@ -55,37 +56,27 @@ public class TrajetController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size
     ) {
-        Pageable pageable = PageRequest.of(
-                page,
-                size,
-                Sort.unsorted()
-        );
-
-        return service.search(
-                depart,
-                arrivee,
-                date,
-                nombrePlaces,
-                prixMax,
-                pageable
-        );
+        Pageable pageable = PageRequest.of(page, size, Sort.unsorted());
+        return service.search(depart, arrivee, date, nombrePlaces, prixMax, pageable);
     }
 
     @PatchMapping("/{id}/cancel")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void cancel(@PathVariable Long id, @RequestParam Long conducteurId) {
-        service.cancel(id, conducteurId);
+    @PreAuthorize("hasRole('CONDUCTEUR')")
+    public void cancel(@PathVariable Long id) {
+        service.cancel(id);
     }
 
     @PatchMapping("/{id}/finish")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void finish(@PathVariable Long id, @RequestParam Long conducteurId) {
-        service.finish(id, conducteurId);
+    @PreAuthorize("hasRole('CONDUCTEUR')")
+    public void finish(@PathVariable Long id) {
+        service.finish(id);
     }
 
     @GetMapping("/{id}/reservations")
-    public List<com.covoiturage.dto.ReservationResponse> reservations(
-            @PathVariable Long id, @RequestParam Long conducteurId) {
-        return service.reservations(id, conducteurId);
+    @PreAuthorize("hasRole('CONDUCTEUR')")
+    public List<ReservationResponse> reservations(@PathVariable Long id) {
+        return service.reservations(id);
     }
 }

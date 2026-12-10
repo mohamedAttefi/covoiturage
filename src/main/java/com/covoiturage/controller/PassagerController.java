@@ -6,13 +6,14 @@ import com.covoiturage.service.PassagerService;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
 @RestController
 @RequestMapping("/api/passagers")
-@SecurityRequirement(name = "basicAuth")
+@SecurityRequirement(name = "bearerAuth")
 public class PassagerController {
 
     private final PassagerService service;
@@ -37,14 +38,14 @@ public class PassagerController {
     }
 
     @PutMapping("/{id}")
-    public PassagerResponse update(
-            @PathVariable Long id,
-            @Valid @RequestBody PassagerRequest request) {
+    @PreAuthorize("hasRole('PASSAGER')")
+    public PassagerResponse update(@PathVariable Long id, @Valid @RequestBody PassagerRequest request) {
         return service.update(id, request);
     }
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("hasRole('PASSAGER')")
     public void delete(@PathVariable Long id) {
         service.delete(id);
     }
