@@ -3,6 +3,7 @@ package com.covoiturage.service.impl;
 import com.covoiturage.dto.ReservationRequest;
 import com.covoiturage.dto.ReservationResponse;
 import com.covoiturage.entity.*;
+import com.covoiturage.enums.Role;
 import com.covoiturage.enums.StatutReservation;
 import com.covoiturage.enums.StatutTrajet;
 import com.covoiturage.exception.BusinessRuleException;
@@ -10,11 +11,15 @@ import com.covoiturage.exception.ForbiddenActionException;
 import com.covoiturage.exception.InvalidRequestException;
 import com.covoiturage.mapper.ReservationMapper;
 import com.covoiturage.repository.*;
+import com.covoiturage.security.AuthenticatedUser;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -32,6 +37,18 @@ class ReservationServiceImplTest {
     @Mock TrajetRepository trajetRepository;
     @Mock ReservationMapper mapper;
     @InjectMocks ReservationServiceImpl service;
+
+    @AfterEach
+    void clearContext() {
+        SecurityContextHolder.clearContext();
+    }
+
+    private void authenticateAs(Passager passenger) {
+        AuthenticatedUser user = new AuthenticatedUser(100L, "p@test.com", "pwd", Role.PASSAGER, true);
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities()));
+        lenient().when(passagerRepository.findByUtilisateur_Id(100L)).thenReturn(Optional.of(passenger));
+    }
 
     private Passager passenger(long id) {
         Passager passenger = new Passager();
@@ -62,7 +79,7 @@ class ReservationServiceImplTest {
     }
 
     private void arrangeCreate(Passager passenger, Trajet journey, long reserved) {
-        when(passagerRepository.findById(passenger.getId())).thenReturn(Optional.of(passenger));
+        authenticateAs(passenger);
         when(trajetRepository.findByIdForUpdate(journey.getId())).thenReturn(Optional.of(journey));
         lenient().when(reservationRepository.existsByPassager_IdAndTrajet_IdAndStatut(
                 passenger.getId(), journey.getId(), StatutReservation.CONFIRMEE)).thenReturn(false);
@@ -112,7 +129,7 @@ class ReservationServiceImplTest {
     void rejectsDuplicateConfirmedBooking() {
         Passager passenger = passenger(1L);
         Trajet journey = journey(StatutTrajet.PUBLIE, 3);
-        when(passagerRepository.findById(1L)).thenReturn(Optional.of(passenger));
+        authenticateAs(passenger);
         when(trajetRepository.findByIdForUpdate(3L)).thenReturn(Optional.of(journey));
         when(reservationRepository.existsByPassager_IdAndTrajet_IdAndStatut(
                 1L, 3L, StatutReservation.CONFIRMEE)).thenReturn(true);
@@ -132,6 +149,7 @@ class ReservationServiceImplTest {
     @Test
     void rejectsCancellationInsideTwentyFourHours() {
         Passager passenger = passenger(1L);
+        authenticateAs(passenger);
         Trajet journey = journey(StatutTrajet.COMPLET, 1);
         journey.getPointsArret().get(0).setHeurePassage(LocalDateTime.now().plusHours(12));
         Reservation reservation = new Reservation();
@@ -139,22 +157,27 @@ class ReservationServiceImplTest {
         reservation.setTrajet(journey);
         reservation.setStatut(StatutReservation.CONFIRMEE);
         when(reservationRepository.findById(8L)).thenReturn(Optional.of(reservation));
-        assertThrows(BusinessRuleException.class, () -> service.cancel(8L, 1L));
+
+        assertThrows(BusinessRuleException.class, () -> service.cancel(8L));
         assertEquals(StatutReservation.CONFIRMEE, reservation.getStatut());
         assertEquals(StatutTrajet.COMPLET, journey.getStatut());
     }
 
     @Test
     void rejectsCancellationByAnotherPassenger() {
+        Passager current = passenger(2L);
+        authenticateAs(current);
         Reservation reservation = new Reservation();
         reservation.setPassager(passenger(1L));
         when(reservationRepository.findById(8L)).thenReturn(Optional.of(reservation));
-        assertThrows(ForbiddenActionException.class, () -> service.cancel(8L, 2L));
+
+        assertThrows(ForbiddenActionException.class, () -> service.cancel(8L));
     }
 
     @Test
     void cancellationReopensFullJourney() {
         Passager passenger = passenger(1L);
+        authenticateAs(passenger);
         Trajet journey = journey(StatutTrajet.COMPLET, 1);
         Reservation reservation = new Reservation();
         reservation.setPassager(passenger);
@@ -162,7 +185,7 @@ class ReservationServiceImplTest {
         reservation.setStatut(StatutReservation.CONFIRMEE);
         when(reservationRepository.findById(8L)).thenReturn(Optional.of(reservation));
 
-        service.cancel(8L, 1L);
+        service.cancel(8L);
 
         assertEquals(StatutReservation.ANNULEE, reservation.getStatut());
         assertEquals(StatutTrajet.PUBLIE, journey.getStatut());
@@ -170,6 +193,8 @@ class ReservationServiceImplTest {
 
     @Test
     void returnsPassengerHistoryNewestFirst() {
+        Passager passenger = passenger(1L);
+        authenticateAs(passenger);
         LocalDateTime now = LocalDateTime.now();
         Reservation older = new Reservation();
         older.setDateReservation(now.minusDays(1));
@@ -177,7 +202,6 @@ class ReservationServiceImplTest {
         Reservation newer = new Reservation();
         newer.setDateReservation(now);
         newer.setId(2L);
-        when(passagerRepository.existsById(1L)).thenReturn(true);
         when(reservationRepository.findByPassager_Id(1L)).thenReturn(List.of(older, newer));
         when(mapper.toResponse(any(Reservation.class))).thenAnswer(invocation -> {
             Reservation r = invocation.getArgument(0);
@@ -185,14 +209,16 @@ class ReservationServiceImplTest {
                     BigDecimal.ONE, r.getDateReservation(), r.getStatut());
         });
 
-        List<ReservationResponse> result = service.findByPassagerId(1L, 1L);
+        List<ReservationResponse> result = service.findByPassagerId(1L);
 
         assertEquals(List.of(2L, 1L), result.stream().map(ReservationResponse::id).toList());
     }
 
     @Test
     void refusesPassengerHistoryRequestForDifferentPassenger() {
-        assertThrows(ForbiddenActionException.class, () -> service.findByPassagerId(1L, 2L));
-        verifyNoInteractions(passagerRepository, reservationRepository);
+        Passager passenger = passenger(2L);
+        authenticateAs(passenger);
+        assertThrows(ForbiddenActionException.class, () -> service.findByPassagerId(1L));
+        verify(reservationRepository, never()).findByPassager_Id(any());
     }
 }

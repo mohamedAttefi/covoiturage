@@ -4,6 +4,7 @@ import com.covoiturage.dto.PointArretRequest;
 import com.covoiturage.dto.TrajetRequest;
 import com.covoiturage.dto.TrajetResponse;
 import com.covoiturage.entity.*;
+import com.covoiturage.enums.Role;
 import com.covoiturage.enums.StatutReservation;
 import com.covoiturage.enums.StatutTrajet;
 import com.covoiturage.exception.BusinessRuleException;
@@ -11,11 +12,15 @@ import com.covoiturage.exception.ForbiddenActionException;
 import com.covoiturage.exception.InvalidRequestException;
 import com.covoiturage.mapper.TrajetMapper;
 import com.covoiturage.repository.*;
+import com.covoiturage.security.AuthenticatedUser;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -34,6 +39,18 @@ class TrajetServiceImplTest {
     @Mock VehiculeRepository vehiculeRepository;
     @Mock TrajetMapper mapper;
     @InjectMocks TrajetServiceImpl service;
+
+    @AfterEach
+    void clearContext() {
+        SecurityContextHolder.clearContext();
+    }
+
+    private void authenticateAs(Conducteur driver) {
+        AuthenticatedUser user = new AuthenticatedUser(100L, "c@test.com", "pwd", Role.CONDUCTEUR, true);
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities()));
+        lenient().when(conducteurRepository.findByUtilisateur_Id(100L)).thenReturn(Optional.of(driver));
+    }
 
     private Conducteur driver(long id) {
         Conducteur driver = new Conducteur();
@@ -58,7 +75,7 @@ class TrajetServiceImplTest {
     }
 
     private void arrangeCreate(Conducteur driver, Vehicule vehicle) {
-        when(conducteurRepository.findById(1L)).thenReturn(Optional.of(driver));
+        authenticateAs(driver);
         when(vehiculeRepository.findById(2L)).thenReturn(Optional.of(vehicle));
     }
 
@@ -143,20 +160,24 @@ class TrajetServiceImplTest {
 
     @Test
     void rejectsFinishingBeforeDeparture() {
+        Conducteur driver = driver(1L);
+        authenticateAs(driver);
         Trajet journey = new Trajet();
-        journey.setConducteur(driver(1L));
+        journey.setConducteur(driver);
         PointArret departure = new PointArret();
         departure.setHeurePassage(LocalDateTime.now().plusDays(1));
         journey.setPointsArret(List.of(departure));
         when(trajetRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(journey));
-        assertThrows(BusinessRuleException.class, () -> service.finish(7L, 1L));
+        assertThrows(BusinessRuleException.class, () -> service.finish(7L));
         assertNotEquals(StatutTrajet.TERMINE, journey.getStatut());
     }
 
     @Test
     void cancelsJourneyAndConfirmedReservationsTogether() {
+        Conducteur driver = driver(1L);
+        authenticateAs(driver);
         Trajet journey = new Trajet();
-        journey.setConducteur(driver(1L));
+        journey.setConducteur(driver);
         journey.setStatut(StatutTrajet.COMPLET);
         Reservation reservation = new Reservation();
         reservation.setStatut(StatutReservation.CONFIRMEE);
@@ -164,7 +185,7 @@ class TrajetServiceImplTest {
         when(reservationRepository.findByTrajet_IdAndStatut(7L, StatutReservation.CONFIRMEE))
                 .thenReturn(List.of(reservation));
 
-        service.cancel(7L, 1L);
+        service.cancel(7L);
 
         assertEquals(StatutTrajet.ANNULE, journey.getStatut());
         assertEquals(StatutReservation.ANNULEE, reservation.getStatut());
@@ -172,10 +193,12 @@ class TrajetServiceImplTest {
 
     @Test
     void rejectsCancellingJourneyOwnedByAnotherDriver() {
+        Conducteur current = driver(2L);
+        authenticateAs(current);
         Trajet journey = new Trajet();
         journey.setConducteur(driver(1L));
         when(trajetRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(journey));
-        assertThrows(ForbiddenActionException.class, () -> service.cancel(7L, 2L));
+        assertThrows(ForbiddenActionException.class, () -> service.cancel(7L));
         verify(reservationRepository, never()).findByTrajet_IdAndStatut(anyLong(), any());
     }
 }

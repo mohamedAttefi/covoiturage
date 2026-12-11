@@ -1,101 +1,180 @@
-# Plateforme de covoiturage multi-étapes
+# Plateforme de covoiturage — Sécurité JWT, tests d'intégration & observabilité
 
-API REST Spring Boot pour publier des trajets avec plusieurs points d’arrêt, rechercher un segment dans le bon sens et réserver des places. Cette phase ajoute les comptes utilisateurs et l’authentification HTTP Basic avec Spring Security.
+API REST Spring Boot pour publier des trajets multi-étapes, rechercher un segment et réserver des places. Cette version sécurise l'API avec **JWT (Access Token + Refresh Token)**, applique les **rôles** (`CONDUCTEUR` / `PASSAGER`) et les règles d'**ownership**, ajoute des **tests d'intégration de sécurité** (MockMvc) et centralise les logs avec **Elasticsearch + Kibana**.
+
+## Stack
+- Java 17, Spring Boot 4.1.2 (Web MVC, Data JPA, Security, Validation, Actuator)
+- PostgreSQL 16 + Liquibase
+- JWT (`jjwt`) + BCrypt
+- Swagger/OpenAPI (springdoc)
+- Logstash Logback Encoder (JSON) → Logstash → Elasticsearch → Kibana
 
 ## Démarrage local
 
-Prérequis : Java 17+, Maven et Docker Compose.
+Prérequis : Java 17+, Docker Compose.
 
 ```bash
-docker compose up -d
-./mvnw spring-boot:run
+docker compose up -d          # PostgreSQL + Elasticsearch + Logstash + Kibana
+./mvnw spring-boot:run        # API sur http://localhost:8080
 ```
 
-PostgreSQL écoute sur `localhost:5435` (base `covoiturage_db`, utilisateur/mot de passe locaux `postgres/postgres`). Liquibase crée les tables et les liens utilisateur/profil au premier démarrage. L’API écoute sur `http://localhost:8080`.
+Services Docker Compose :
+- PostgreSQL : `localhost:5435` (`covoiturage_db` / `postgres` / `postgres`)
+- Elasticsearch : `http://localhost:9200`
+- Logstash (TCP JSON) : `localhost:5000`
+- Kibana : `http://localhost:5601`
 
-> Les identifiants du compose sont réservés au développement local. N’exposez pas l’API Basic Auth sur un réseau non chiffré : Basic Auth doit passer par HTTPS hors environnement local isolé.
+Configuration JWT (surchageable par variables d'environnement) :
+- `JWT_SECRET` (min 32 caractères)
+- `JWT_ACCESS_EXPIRATION_MS` (défaut `900000` = 15 min)
+- `JWT_REFRESH_EXPIRATION_MS` (défaut `604800000` = 7 jours)
 
-## Authentification et comptes
+## Authentification JWT (stateless)
 
-Les inscriptions créent un enregistrement `Utilisateur` et un profil lié `Conducteur` ou `Passager`. Le rôle est choisi par la route, jamais par le corps de la requête. Le mot de passe est encodé en BCrypt avant stockage. Il n’est jamais retourné par l’API.
-
-| Méthode | Route | Accès | Fonction |
+| Méthode | Route | Accès | Description |
 |---|---|---|---|
-| POST | `/api/auth/register/conducteur` | Public | Inscrire conducteur, réponse `201` |
-| POST | `/api/auth/register/passager` | Public | Inscrire passager, réponse `201` |
+| POST | `/api/auth/register/conducteur` | Public | Inscription conducteur (`201`) |
+| POST | `/api/auth/register/passager` | Public | Inscription passager (`201`) |
+| POST | `/api/auth/login` | Public | Login email/mot de passe → `accessToken` + `refreshToken` |
+| POST | `/api/auth/refresh` | Public (avec refresh token valide) | Rotation : nouveau access + nouveau refresh, ancien refresh invalidé |
+| POST | `/api/auth/logout` | Public (avec refresh token) | Révocation du refresh token |
 
-Exemple d’inscription :
-
+### Exemple login
 ```bash
-curl -i -X POST http://localhost:8080/api/auth/register/passager \
+curl -X POST http://localhost:8080/api/auth/login \
   -H 'Content-Type: application/json' \
-  -d '{"nom":"Youssef","prenom":"Amrani","email":"youssef@example.test","telephone":"0612345678","motDePasse":"DemoPass123"}'
+  -d '{"email":"user@example.test","motDePasse":"password123"}'
+```
+Réponse :
+```json
+{
+  "accessToken": "<jwt>",
+  "refreshToken": "<opaque>",
+  "tokenType": "Bearer",
+  "expiresInMs": 900000,
+  "email": "user@example.test",
+  "role": "CONDUCTEUR"
+}
 ```
 
-Champs requis : `nom`, `prenom`, `email`, `motDePasse` (8 caractères minimum) et, pour un conducteur, `numeroPermis`. L’e-mail doit être unique entre les deux rôles. Une adresse déjà utilisée produit `409 Conflict`; les champs invalides produisent `400 Bad Request`. Les anciens `POST /api/conducteurs` et `POST /api/passagers` ne créent plus de comptes.
-
-## Routes et Basic Auth
-
-Les routes `/api/auth/**`, Swagger UI et `/v3/api-docs/**` sont publiques. Toutes les autres routes nécessitent HTTP Basic. Le client envoie l’e-mail et le mot de passe à chaque requête ; les identifiants valides donnent accès, les identifiants absents ou incorrects renvoient `401 Unauthorized`.
-
+### Utiliser un endpoint protégé
 ```bash
-curl -i -u 'youssef@example.test:DemoPass123' \
-  http://localhost:8080/api/trajets
+curl http://localhost:8080/api/trajets \
+  -H 'Authorization: Bearer <accessToken>'
 ```
 
-| Méthode | Route | Fonction |
+### Refresh (rotation)
+```bash
+curl -X POST http://localhost:8080/api/auth/refresh \
+  -H 'Content-Type: application/json' \
+  -d '{"refreshToken":"<refreshToken>"}'
+```
+L'ancien refresh token est révoqué ; réutiliser un refresh révoqué/expiré renvoie `401`.
+
+### Logout
+```bash
+curl -X POST http://localhost:8080/api/auth/logout \
+  -H 'Content-Type: application/json' \
+  -d '{"refreshToken":"<refreshToken>"}'
+```
+
+## Rôles et ownership
+
+| Module | CONDUCTEUR | PASSAGER |
 |---|---|---|
-| GET/PUT/DELETE | `/api/conducteurs/{id}` | Lire, modifier, supprimer un conducteur |
-| GET | `/api/conducteurs` | Lister les conducteurs |
-| GET | `/api/conducteurs/search?keyword=...` | Recherche conducteur |
-| GET/PUT/DELETE | `/api/passagers/{id}` | Lire, modifier, supprimer un passager |
-| GET | `/api/passagers` | Lister les passagers |
-| GET | `/api/passagers/search?keyword=...` | Recherche passager |
-| POST/GET | `/api/vehicules` | Ajouter et lister les véhicules |
-| GET/PUT/DELETE | `/api/vehicules/{id}` | Lire, modifier, supprimer un véhicule |
-| GET | `/api/vehicules/conducteur/{conducteurId}` | Véhicules d’un conducteur |
-| POST/GET | `/api/trajets` | Publier et lister les trajets |
-| GET | `/api/trajets/{id}` | Détail d’un trajet et de ses arrêts |
-| GET | `/api/trajets/search?depart=Rabat&arrivee=Settat&date=2030-06-01&nombrePlaces=1&page=0&size=10&prixMax=100` | Recherche paginée d’un segment |
-| PATCH | `/api/trajets/{id}/cancel` | Annuler le trajet et ses réservations confirmées |
-| PATCH | `/api/trajets/{id}/finish` | Terminer après l’heure de départ |
-| GET | `/api/trajets/{id}/reservations?conducteurId=...` | Réservations du conducteur propriétaire |
-| POST | `/api/reservations` | Réserver un segment |
-| GET | `/api/reservations/passager/{passagerId}?requestingPassagerId=...` | Historique d’un passager |
-| PATCH | `/api/reservations/{id}/annuler?passagerId=...` | Annuler une réservation |
+| Profil | Consulter/modifier **son** profil | Consulter/modifier **son** profil |
+| Listes/recherche profils | Lecture | Lecture |
+| Véhicules | Gérer **ses** véhicules | Aucun accès |
+| Trajets | Publier/consulter/terminer/annuler **ses** trajets | Rechercher/consulter |
+| Réservations | Consulter celles de **ses** trajets | Réserver/consulter/annuler **ses** réservations |
 
-La création de véhicules, trajets et réservations reste protégée par Basic Auth. Les règles de propriété métier existantes continuent de comparer les identifiants propriétaires fournis aux propriétaires enregistrés ; une autorisation fine basée sur le `SecurityContext` est hors périmètre de ce mini POC.
+Règles :
+- API stateless : chaque requête protégée envoie `Authorization: Bearer <accessToken>`.
+- `401` : non authentifié, token invalide/expiré, refresh invalide/révoqué, utilisateur désactivé.
+- `403` : rôle non autorisé ou ressource appartenant à un autre utilisateur (ownership).
+- Les IDs propriétaire envoyés par le client ne font pas foi : le propriétaire est dérivé du `SecurityContext`.
 
-Une réservation occupe le nombre de places demandé sur tout le trajet, conformément à la simplification du domaine. Le montant est `(prix de descente - prix de montée) × nombre de places`. Les arrêts sont ordonnés, leurs heures et prix augmentent strictement, et une ville ne peut apparaître deux fois dans le trajet.
+## Endpoints (résumé)
 
-### Parcours métier rapide
+Routes publiques : `/api/auth/login`, `/api/auth/refresh`, `/api/auth/logout`, `/api/auth/register/**`, Swagger (`/swagger-ui/**`, `/v3/api-docs/**`), `/actuator/health`.
 
-1. Inscrire un conducteur et un passager avec les deux routes publiques.
-2. Créer un véhicule, puis publier un trajet avec au moins deux arrêts. Le premier arrêt a `ordre: 0` et `prixDepuisDepart: 0.00`.
-3. Rechercher un segment dans le bon sens avec `/api/trajets/search`, puis réserver avec `POST /api/reservations` en Basic Auth.
-4. Consulter l’historique du passager et annuler une réservation au moins 24 heures avant le départ.
+| Méthode | Route | Rôle | Notes |
+|---|---|---|---|
+| GET | `/api/conducteurs`, `/api/conducteurs/{id}`, `/api/conducteurs/search` | Authentifié | Lecture |
+| PUT/DELETE | `/api/conducteurs/{id}` | CONDUCTEUR (owner) | Son profil uniquement |
+| GET | `/api/passagers`, `/api/passagers/{id}`, `/api/passagers/search` | Authentifié | Lecture |
+| PUT/DELETE | `/api/passagers/{id}` | PASSAGER (owner) | Son profil uniquement |
+| POST/GET/PUT/DELETE | `/api/vehicules...` | CONDUCTEUR (owner) | Ses véhicules uniquement |
+| POST | `/api/trajets` | CONDUCTEUR | Publie pour le conducteur connecté |
+| GET | `/api/trajets`, `/api/trajets/{id}`, `/api/trajets/search` | Authentifié | Consultation/recherche |
+| PATCH | `/api/trajets/{id}/cancel`, `/finish` | CONDUCTEUR (owner) | Ses trajets |
+| GET | `/api/trajets/{id}/reservations` | CONDUCTEUR (owner) | Réservations de son trajet |
+| POST | `/api/reservations` | PASSAGER | Réserve pour le passager connecté |
+| GET | `/api/reservations/passager/{passagerId}` | PASSAGER (owner) | Son historique uniquement |
+| PATCH | `/api/reservations/{id}/annuler` | PASSAGER (owner) | Sa réservation uniquement |
 
-## Swagger, Postman et tests
+## Format d'erreur JSON
 
+Toutes les erreurs API (y compris 401/403 sécurité) renvoient :
+```json
+{
+  "timestamp": "2026-12-12T10:00:00",
+  "code": 401,
+  "type": "Unauthorized",
+  "message": "Non authentifié, token invalide ou expiré",
+  "chemin": "/api/trajets"
+}
+```
+
+## Tests d'intégration sécurité (MockMvc)
+
+Les scénarios couverts (`SecurityIntegrationTest`) :
+1. Login identifiants valides → 200 + access/refresh
+2. Login mauvais mot de passe → 401
+3. Endpoint protégé + token valide → 200
+4. Endpoint protégé sans token → 401
+5. Endpoint protégé + token expiré → 401
+6. Refresh valide → 200 + nouveaux tokens, ancien refresh invalidé
+7. Refresh token révoqué → 401
+8. Passager publie un trajet → 403
+9. Conducteur réserve une place → 403
+10. Passager consulte réservation d'un autre passager → 403
+11. Conducteur modifie véhicule d'un autre conducteur → 403
+
+Exécution (PostgreSQL doit être démarré) :
+```bash
+docker compose up -d postgres
+./mvnw test
+```
+
+## Observabilité (Elasticsearch + Kibana)
+
+`docker-compose.yaml` lance `elasticsearch`, `logstash`, `kibana`.
+L'application envoie des logs JSON (Logstash encoder) vers Logstash TCP (`localhost:5000`), qui indexe dans Elasticsearch (`covoiturage-logs-*`).
+
+Champs MDC inclus dans les logs : `environnement`, `utilisateur`, `role`, `endpoint`, `statutHttp`, `trajetId`, `reservationId` (quand applicable).  
+Les logs de sécurité tracent login/refresh/logout et erreurs 401/403. Les logs métier tracent publication, réservation, annulation, fin de trajet.  
+**Aucun mot de passe, token ou secret n'est loggé.**
+
+### Kibana
+1. Ouvrir `http://localhost:5601`
+2. Créer une Data View `covoiturage-logs-*` (champ temps `@timestamp`)
+3. Dans *Discover*, filtrer par `endpoint`, `statutHttp`, `utilisateur`, `role`, `trajetId`, `reservationId`
+
+Exemples de requêtes KQL :
+- Erreurs 401/403 : `statutHttp : (401 or 403)`
+- Traçabilité réservation : `reservationId : "123"`
+- Traçabilité trajet : `trajetId : "45"`
+
+## Documentation
 - Swagger UI : http://localhost:8080/swagger-ui/index.html
 - OpenAPI : http://localhost:8080/v3/api-docs
-- Actuator health : http://localhost:8080/actuator/health (protégé)
-- Collection : [postman/security-basic-auth.postman_collection.json](postman/security-basic-auth.postman_collection.json)
-- Théorie Spring Security : [docs/security-theory.md](docs/security-theory.md)
-- Schémas et flux : [docs/flux-authentification.md](docs/flux-authentification.md)
-- Diagramme UML avec `Utilisateur` : [docs/class-diagram-security.svg](docs/class-diagram-security.svg)
+- Flux JWT (login/accès/refresh/logout) : [docs/flux-jwt.md](docs/flux-jwt.md)
+- Théorie sécurité : [docs/security-theory.md](docs/security-theory.md)
+- Collection Postman : [postman/security-jwt.postman_collection.json](postman/security-jwt.postman_collection.json)
+- Diagramme UML (incl. RefreshToken) : [docs/class-diagram-jwt.svg](docs/class-diagram-jwt.svg)
 
-Importer la collection Postman puis exécuter les requêtes dans l’ordre. Les comptes de test sont générés avec une adresse unique à chaque exécution. Démarrer PostgreSQL avec `docker compose up -d`, puis exécuter `./mvnw test`; le test de contexte démarre l’application et nécessite la base.
-
-Pour vérifier les hashes dans PostgreSQL sans afficher leur contenu :
-
-```bash
-PGPASSWORD=postgres psql -h localhost -p 5435 -U postgres -d covoiturage_db \
-  -c "SELECT email, role, mot_de_passe LIKE '\$2a\$%' AS bcrypt FROM utilisateurs;"
-```
-
-Les lignes créées doivent retourner `bcrypt = true`. Le mot de passe en clair n’est pas présent en base.
-
-## Architecture
-
-Les couches suivent Controller → Service → Repository. Les DTO empêchent d’exposer les entités et le hash du mot de passe. `SecurityConfig` déclare la `SecurityFilterChain` stateless, Basic Auth et l’encodeur BCrypt. `CustomUserDetailsService` charge le compte depuis PostgreSQL. `AuthService` crée le compte et son profil dans une transaction. Les opérations de réservation conservent leurs verrous pour éviter les doubles réservations concurrentes.
+## Notes
+- Les erreurs gardent le format JSON (`timestamp`, `code`, `type`, `message`, `chemin`).
+- Les refresh tokens sont stockés hashés (SHA-256) en base, avec rotation et révocation.
+- `./mvnw test` nécessite PostgreSQL démarré (le contexte Spring charge la datasource).
