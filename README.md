@@ -15,14 +15,14 @@ Prérequis : Java 17+, Docker Compose.
 
 ```bash
 docker compose up -d          # PostgreSQL + Elasticsearch + Logstash + Kibana
-./mvnw spring-boot:run        # API sur http://localhost:8080
+./mvnw spring-boot:run        # API sur http://localhost:8083
 ```
 
 Services Docker Compose :
 - PostgreSQL : `localhost:5435` (`covoiturage_db` / `postgres` / `postgres`)
-- Elasticsearch : `http://localhost:9200`
+- Elasticsearch : `http://localhost:9201`
 - Logstash (TCP JSON) : `localhost:5000`
-- Kibana : `http://localhost:5601`
+- Kibana : `http://localhost:5602`
 
 Configuration JWT (surchageable par variables d'environnement) :
 - `JWT_SECRET` (min 32 caractères)
@@ -41,7 +41,7 @@ Configuration JWT (surchageable par variables d'environnement) :
 
 ### Exemple login
 ```bash
-curl -X POST http://localhost:8080/api/auth/login \
+curl -X POST http://localhost:8083/api/auth/login \
   -H 'Content-Type: application/json' \
   -d '{"email":"user@example.test","motDePasse":"password123"}'
 ```
@@ -59,13 +59,13 @@ Réponse :
 
 ### Utiliser un endpoint protégé
 ```bash
-curl http://localhost:8080/api/trajets \
+curl http://localhost:8083/api/trajets \
   -H 'Authorization: Bearer <accessToken>'
 ```
 
 ### Refresh (rotation)
 ```bash
-curl -X POST http://localhost:8080/api/auth/refresh \
+curl -X POST http://localhost:8083/api/auth/refresh \
   -H 'Content-Type: application/json' \
   -d '{"refreshToken":"<refreshToken>"}'
 ```
@@ -73,7 +73,7 @@ L'ancien refresh token est révoqué ; réutiliser un refresh révoqué/expiré 
 
 ### Logout
 ```bash
-curl -X POST http://localhost:8080/api/auth/logout \
+curl -X POST http://localhost:8083/api/auth/logout \
   -H 'Content-Type: application/json' \
   -d '{"refreshToken":"<refreshToken>"}'
 ```
@@ -157,7 +157,7 @@ Les logs de sécurité tracent login/refresh/logout et erreurs 401/403. Les logs
 **Aucun mot de passe, token ou secret n'est loggé.**
 
 ### Kibana
-1. Ouvrir `http://localhost:5601`
+1. Ouvrir `http://localhost:5602`
 2. Créer une Data View `covoiturage-logs-*` (champ temps `@timestamp`)
 3. Dans *Discover*, filtrer par `endpoint`, `statutHttp`, `utilisateur`, `role`, `trajetId`, `reservationId`
 
@@ -167,8 +167,8 @@ Exemples de requêtes KQL :
 - Traçabilité trajet : `trajetId : "45"`
 
 ## Documentation
-- Swagger UI : http://localhost:8080/swagger-ui/index.html
-- OpenAPI : http://localhost:8080/v3/api-docs
+- Swagger UI : http://localhost:8083/swagger-ui/index.html
+- OpenAPI : http://localhost:8083/v3/api-docs
 - Flux JWT (login/accès/refresh/logout) : [docs/flux-jwt.md](docs/flux-jwt.md)
 - Théorie sécurité : [docs/security-theory.md](docs/security-theory.md)
 - Collection Postman : [postman/security-jwt.postman_collection.json](postman/security-jwt.postman_collection.json)
